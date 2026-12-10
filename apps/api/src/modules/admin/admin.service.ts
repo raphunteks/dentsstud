@@ -761,13 +761,26 @@ export class AdminService {
         configured: Boolean(clientId),
       };
     };
-    return { gemini: fmt('gemini'), openai: fmt('openai') };
+    const agEntry = stored?.antigravity;
+    const inheritsGemini = Boolean(!agEntry?.clientId && (stored?.gemini?.clientId || process.env.GOOGLE_OAUTH_CLIENT_ID));
+    const antigravity = {
+      clientId: agEntry?.clientId || '',
+      hasSecret: Boolean(
+        agEntry?.clientSecretEnc ||
+          (inheritsGemini && (stored?.gemini?.clientSecretEnc || process.env.GOOGLE_OAUTH_CLIENT_SECRET)),
+      ),
+      redirectUri: agEntry?.redirectUri || '',
+      inheritsGemini,
+      configured: Boolean(agEntry?.clientId || inheritsGemini),
+    };
+    return { gemini: fmt('gemini'), antigravity, openai: fmt('openai') };
   }
 
   async patchOAuthClients(
     actorId: string,
     body: {
       gemini?: { clientId?: string; clientSecret?: string; redirectUri?: string };
+      antigravity?: { clientId?: string; clientSecret?: string; redirectUri?: string };
       openai?: { clientId?: string; clientSecret?: string; redirectUri?: string };
     },
   ) {
@@ -776,7 +789,7 @@ export class AdminService {
       .catch(() => ({}));
     const next: Record<string, { clientId?: string; clientSecretEnc?: string; redirectUri?: string }> = { ...current };
 
-    for (const code of ['gemini', 'openai'] as const) {
+    for (const code of ['gemini', 'antigravity', 'openai'] as const) {
       const patch = body[code];
       if (!patch) continue;
       const prev = next[code] ?? {};

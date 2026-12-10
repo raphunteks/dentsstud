@@ -61,7 +61,7 @@ function OAuthClientsCard() {
         <div>
           <h2 className="font-display text-base font-medium">Konfigurasi OAuth Client (Google / OpenAI)</h2>
           <p className="mt-0.5 text-xs text-muted">
-            Simpan Client ID &amp; Secret resmi Anda agar tombol OAuth PKCE aktif secara dinamis untuk seluruh member.
+            Simpan Client ID &amp; Secret resmi Anda agar tombol OAuth PKCE aktif secara dinamis untuk seluruh member. Google Cloud OAuth dipakai untuk <strong>Google Gemini &amp; Antigravity (AG)</strong>, sedangkan OpenAI OAuth untuk <strong>OpenAI / Codex</strong>.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -86,7 +86,7 @@ function OAuthClientsCard() {
           }}
         >
           <div className="grid gap-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted">Google Cloud OAuth (Gemini)</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted">Google Cloud OAuth (Gemini &amp; Antigravity)</p>
             <Field id="g-cid" label="Google Client ID">
               <Input id="g-cid" value={gId} onChange={(e) => setGId(e.target.value)} placeholder="xxxx.apps.googleusercontent.com" />
             </Field>
@@ -98,7 +98,7 @@ function OAuthClientsCard() {
             </Field>
           </div>
           <div className="grid gap-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted">OpenAI OAuth Client</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted">OpenAI OAuth Client (OpenAI / Codex)</p>
             <Field id="o-cid" label="OpenAI Client ID">
               <Input id="o-cid" value={oId} onChange={(e) => setOId(e.target.value)} placeholder="app_…" />
             </Field>

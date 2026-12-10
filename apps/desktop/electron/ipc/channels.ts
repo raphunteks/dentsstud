@@ -30,7 +30,7 @@ export const CHANNELS = {
   'license:activate': z.void(),
   'license:offline-status': z.void(),
   'claude:detect': z.void(),
-  'claude:oauth-listen': z.void(),
+  'claude:oauth-listen': z.object({ port: z.number().int().min(1024).max(65535).optional(), path: z.string().startsWith('/').optional(), provider: z.string().min(2).max(60).optional() }).optional(),
   'claude:test': z.object({ prompt: z.string().min(1).max(2000) }),
   'cli:detect-all': z.void(),
   'cli:test': z.object({ tool: z.enum(['claude', 'agy', 'codex', 'gemini']), prompt: z.string().min(1).max(2000) }),

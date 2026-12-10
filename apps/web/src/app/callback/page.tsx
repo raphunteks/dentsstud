@@ -6,6 +6,20 @@ import { api, ApiError } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { Button, Card, PageHead, Skeleton } from '@/components/ui';
 
+const PROVIDER_LABELS: Record<string, string> = {
+  anthropic: 'Claude (Anthropic)',
+  antigravity: 'Antigravity (Google AG)',
+  gemini: 'Google Gemini',
+  openai: 'OpenAI / Codex',
+  openrouter: 'OpenRouter',
+  custom_gateway: 'Custom Gateway / 9Router',
+};
+
+function providerLabel(provider?: string | null): string {
+  if (!provider) return 'Akun AI';
+  return PROVIDER_LABELS[provider] ?? provider;
+}
+
 function CallbackContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -13,6 +27,7 @@ function CallbackContent() {
   const handled = useRef(false);
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const [connectedProvider, setConnectedProvider] = useState<string>('Akun AI');
 
   const [done, setDone] = useState<'idle' | 'ok' | 'err'>('idle');
   const isDesktopClient = searchParams.get('client') === 'desktop';
@@ -44,8 +59,8 @@ function CallbackContent() {
 
     if (error) {
       setStatus('error');
-      setErrorMessage(`Otorisasi Claude ditolak: ${error}`);
-      toast.error(`Otorisasi Claude ditolak: ${error}`);
+      setErrorMessage(`Otorisasi ditolak: ${error}`);
+      toast.error(`Otorisasi ditolak: ${error}`);
       setDone('err');
       return;
     }
@@ -58,10 +73,12 @@ function CallbackContent() {
       return;
     }
 
-    api(`/ai/connections/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`)
-      .then(() => {
+    api<{ provider?: string }>(`/ai/connections/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`)
+      .then((res) => {
+        const label = providerLabel(res?.provider);
+        setConnectedProvider(label);
         setStatus('success');
-        toast.success('Akun Claude berhasil terhubung via OAuth (9Router)!');
+        toast.success(`${label} berhasil terhubung via OAuth!`);
         if (isDesktopClient) {
           try {
             window.location.href = 'dentsweb://oauth-success';
@@ -71,7 +88,7 @@ function CallbackContent() {
       })
       .catch((e) => {
         setStatus('error');
-        const msg = e instanceof ApiError ? e.message : 'Gagal menyelesaikan otorisasi Claude';
+        const msg = e instanceof ApiError ? e.message : 'Gagal menyelesaikan otorisasi OAuth';
         setErrorMessage(msg);
         toast.error(msg);
         setDone('err');
@@ -92,7 +109,7 @@ function CallbackContent() {
         {status === 'loading' && (
           <>
             <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-            <h2 className="text-xl font-semibold">Menyambungkan ke Claude AI...</h2>
+            <h2 className="text-xl font-semibold">Menyambungkan Akun AI...</h2>
             <p className="mt-2 text-sm text-muted">Mohon tunggu, token otorisasi sedang diverifikasi dan ditukar ke server.</p>
           </>
         )}
@@ -104,7 +121,7 @@ function CallbackContent() {
               </svg>
             </div>
             <h2 className="text-xl font-semibold text-emerald-600">Berhasil Terhubung!</h2>
-            <p className="mt-2 text-sm text-muted">Akun Claude Anda aktif via OAuth. Mengalihkan ke dashboard...</p>
+            <p className="mt-2 text-sm text-muted">{connectedProvider} Anda aktif via OAuth. Mengalihkan ke dashboard...</p>
             <div className="mt-6 flex flex-col gap-2">
               <a
                 href="dentsweb://oauth-success"
@@ -128,34 +145,8 @@ function CallbackContent() {
             <h2 className="text-xl font-semibold text-rose-600">Otorisasi Gagal atau Kedaluwarsa</h2>
             <p className="mt-2 text-sm text-muted">{errorMessage}</p>
             <div className="mt-6 flex flex-col gap-2">
-              <Button
-                onClick={async () => {
-                  try {
-                    const r = await api<{ authorizeUrl: string }>('/ai/connections/start', {
-                      method: 'POST',
-                      json: {
-                        provider: 'anthropic',
-                        method: 'OAUTH_PKCE',
-                        redirectUri: typeof window !== 'undefined' && (
-                          window.location.hostname === 'localhost' ||
-                          window.location.hostname === '127.0.0.1' ||
-                          window.location.origin.includes('localhost')
-                        )
-                          ? 'http://localhost:3000/callback'
-                          : 'https://platform.claude.com/oauth/code/callback',
-                      },
-                    });
-                    window.location.href = r.authorizeUrl;
-                  } catch (e) {
-                    router.replace(targetPath);
-                  }
-                }}
-                className="w-full"
-              >
-                Coba Otorisasi Lagi
-              </Button>
-              <Button onClick={() => router.replace(targetPath)} variant="ghost" className="w-full">
-                Kembali ke Pengaturan
+              <Button onClick={() => router.replace(targetPath)} className="w-full">
+                Kembali ke Pengaturan AI untuk Mencoba Lagi
               </Button>
             </div>
           </>

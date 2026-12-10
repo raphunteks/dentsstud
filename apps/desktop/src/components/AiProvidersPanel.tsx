@@ -74,8 +74,11 @@ const FALLBACK_PROVIDERS: ProviderMeta[] = [
   },
   {
     code: 'openai',
-    name: 'OpenAI',
-    methods: [{ method: 'API_KEY', available: true }],
+    name: 'OpenAI / Codex',
+    methods: [
+      { method: 'OAUTH_PKCE', available: true },
+      { method: 'API_KEY', available: true },
+    ],
     defaultModels: ['gpt-4.1', 'gpt-4o', 'gpt-4o-mini'],
   },
   {
@@ -178,10 +181,15 @@ export function AiProvidersPanel() {
 
   useEffect(() => {
     const bridge = window.dentsweb ?? window.dentweb;
-    return bridge?.onEvent?.((e: { channel: string }) => {
+    return bridge?.onEvent?.((e: { channel: string; data?: { provider?: string } }) => {
       if (e.channel === 'claude:connected') {
         invalidateAll();
-        setFeedback({ ok: true, text: 'Koneksi OAuth AI berhasil tersambung.' });
+        const prov = e.data?.provider;
+        const provName = prov && prov !== 'ai' ? FALLBACK_PROVIDERS.find((p) => p.code === prov)?.name ?? prov : null;
+        setFeedback({
+          ok: true,
+          text: provName ? `Koneksi OAuth ${provName} berhasil tersambung.` : 'Koneksi OAuth AI berhasil tersambung.',
+        });
       }
     });
   }, [qc]);
@@ -259,9 +267,9 @@ export function AiProvidersPanel() {
     onError: (e) => setFeedback({ ok: false, text: `Gagal menghapus: ${errMsg(e)}` }),
   });
 
-  async function startOAuth(provider: 'anthropic' | 'gemini') {
+  async function startOAuth(provider: 'anthropic' | 'antigravity' | 'gemini' | 'openai') {
     try {
-      await invoke('claude:oauth-listen').catch(() => undefined);
+      await invoke('claude:oauth-listen', { provider }).catch(() => undefined);
       const parsedPrio = Number.parseInt(priority, 10);
       const res = await mutate<{ authorizeUrl?: string; message?: string }>('POST', '/ai/connections/start', {
         provider,
@@ -560,7 +568,7 @@ export function AiProvidersPanel() {
                     <p className="text-xs font-semibold text-text">Connect {currentMeta.name} via OAuth PKCE</p>
                     <p className="text-[11px] text-muted">Masuk melalui browser resmi tanpa menyalin API Key manual.</p>
                   </div>
-                  <Button size="sm" onClick={() => void startOAuth(selectedProvider as 'anthropic' | 'gemini')}>
+                  <Button size="sm" onClick={() => void startOAuth(selectedProvider as 'anthropic' | 'antigravity' | 'gemini' | 'openai')}>
                     <Icon name="key" className="w-3.5 h-3.5 mr-1.5 inline" />
                     Connect OAuth
                   </Button>

@@ -4,7 +4,24 @@ import { request } from '../ipc/api-client.js';
 
 let activeServer: Server | null = null;
 
-export function startLocalCallbackListener(onSuccess?: () => void) {
+const PROVIDER_LABELS: Record<string, string> = {
+  anthropic: 'Claude (Anthropic)',
+  antigravity: 'Antigravity (Google AG)',
+  gemini: 'Google Gemini',
+  openai: 'OpenAI / Codex',
+};
+
+export interface LocalCallbackOptions {
+  port?: number;
+  path?: string;
+  provider?: string;
+}
+
+export function startLocalCallbackListener(opts?: LocalCallbackOptions, onSuccess?: () => void) {
+  const port = opts?.port ?? 3000;
+  const callbackPath = opts?.path ?? '/callback';
+  const provider = opts?.provider ?? 'ai';
+
   if (activeServer) {
     try {
       activeServer.close();
@@ -14,8 +31,8 @@ export function startLocalCallbackListener(onSuccess?: () => void) {
 
   const server = createServer(async (req, res) => {
     try {
-      const url = new URL(req.url ?? '/', 'http://127.0.0.1:3000');
-      if (url.pathname === '/callback') {
+      const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
+      if (url.pathname === callbackPath) {
         let code = url.searchParams.get('code') ?? '';
         let state = url.searchParams.get('state') ?? undefined;
 
@@ -27,13 +44,15 @@ export function startLocalCallbackListener(onSuccess?: () => void) {
 
         let exchangeOk = false;
         let exchangeError = '';
+        let resolvedProvider = provider;
 
         if (code) {
           try {
-            await request(
+            const cbRes = await request<{ provider?: string }>(
               'GET',
               `/ai/connections/callback?code=${encodeURIComponent(code)}${state ? `&state=${encodeURIComponent(state)}` : ''}`
             );
+            if (cbRes?.provider) resolvedProvider = cbRes.provider;
             exchangeOk = true;
           } catch (err: any) {
             exchangeError = err?.message ?? 'Gagal menukar kode otorisasi';
@@ -42,6 +61,10 @@ export function startLocalCallbackListener(onSuccess?: () => void) {
         } else {
           exchangeError = 'Kode otorisasi tidak ditemukan';
         }
+
+        const providerLabel = (
+          PROVIDER_LABELS[resolvedProvider] ?? (resolvedProvider === 'ai' ? 'Akun AI' : resolvedProvider)
+        ).replace(/[<>&"]/g, '');
 
         res.writeHead(exchangeOk ? 200 : 400, { 'Content-Type': 'text/html; charset=utf-8' });
         if (exchangeOk) {
@@ -64,7 +87,7 @@ export function startLocalCallbackListener(onSuccess?: () => void) {
 <body>
   <div class="card">
     <h2>✓ Berhasil Terhubung!</h2>
-    <p>Otorisasi Claude AI selesai. Anda dapat kembali ke aplikasi DENTSWEB STUDIO.</p>
+    <p>Otorisasi ${providerLabel} selesai. Anda dapat kembali ke aplikasi DENTSWEB STUDIO.</p>
     <a href="dentsweb://oauth-success" class="btn">Buka DENTSWEB STUDIO</a>
   </div>
 </body>
@@ -78,7 +101,7 @@ export function startLocalCallbackListener(onSuccess?: () => void) {
             if (win.isMinimized()) win.restore();
             win.show();
             win.focus();
-            win.webContents.send('dentsweb:event', { channel: 'claude:connected', data: { status: 'CONNECTED' } });
+            win.webContents.send('dentsweb:event', { channel: 'claude:connected', data: { status: 'CONNECTED', provider: resolvedProvider } });
           }
           if (onSuccess) onSuccess();
         } else {
@@ -122,12 +145,12 @@ export function startLocalCallbackListener(onSuccess?: () => void) {
   });
 
   try {
-    server.listen(3000, '127.0.0.1', () => {
-      console.log('[oauth-listener] Listening on http://127.0.0.1:3000/callback');
+    server.listen(port, '127.0.0.1', () => {
+      console.log(`[oauth-listener] Listening on http://127.0.0.1:${port}${callbackPath}`);
     });
     activeServer = server;
   } catch (err: any) {
-    console.log('[oauth-listener] Could not bind 127.0.0.1:3000:', err?.message);
+    console.log(`[oauth-listener] Could not bind 127.0.0.1:${port}:`, err?.message);
   }
 
   // Auto-close after 3 minutes to conserve resources

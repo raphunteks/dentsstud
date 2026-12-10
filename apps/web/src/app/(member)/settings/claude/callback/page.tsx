@@ -5,6 +5,15 @@ import { toast } from 'sonner';
 import { api, ApiError } from '@/lib/api';
 import { Card, PageHead, Skeleton } from '@/components/ui';
 
+const PROVIDER_LABELS: Record<string, string> = {
+  anthropic: 'Claude (Anthropic)',
+  antigravity: 'Antigravity (Google AG)',
+  gemini: 'Google Gemini',
+  openai: 'OpenAI / Codex',
+  openrouter: 'OpenRouter',
+  custom_gateway: 'Custom Gateway / 9Router',
+};
+
 function ClaudeOAuthCallbackInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -36,7 +45,7 @@ function ClaudeOAuthCallbackInner() {
     }
 
     if (error) {
-      toast.error(`Otorisasi Claude ditolak: ${error}`);
+      toast.error(`Otorisasi ditolak: ${error}`);
       router.replace('/settings/claude');
       return;
     }
@@ -47,20 +56,21 @@ function ClaudeOAuthCallbackInner() {
       return;
     }
 
-    api(`/ai/connections/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`)
-      .then(() => {
-        toast.success('Akun Claude berhasil terhubung via OAuth (9Router)!');
+    api<{ provider?: string }>(`/ai/connections/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`)
+      .then((res) => {
+        const label = res?.provider ? PROVIDER_LABELS[res.provider] ?? res.provider : 'Akun AI';
+        toast.success(`${label} berhasil terhubung via OAuth!`);
         router.replace('/settings/claude');
       })
       .catch((e) => {
-        toast.error(e instanceof ApiError ? e.message : 'Gagal menyelesaikan otorisasi Claude');
+        toast.error(e instanceof ApiError ? e.message : 'Gagal menyelesaikan otorisasi OAuth');
         router.replace('/settings/claude');
       });
   }, [router, searchParams]);
 
   return (
     <>
-      <PageHead eyebrow="Pengaturan" title="Menyambungkan Claude..." />
+      <PageHead eyebrow="Pengaturan" title="Menyambungkan Akun AI..." />
       <div className="max-w-md">
         <Card className="p-6 text-center">
           <p className="font-medium">Memproses otorisasi OAuth...</p>

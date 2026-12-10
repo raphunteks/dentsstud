@@ -406,7 +406,7 @@ export function MultiProviderPanel({ isAdmin = false }: { isAdmin?: boolean }) {
           <Card className="p-5">
             <h2 className="font-display text-lg font-medium">Tambah Koneksi AI Provider</h2>
             <p className="mt-1 text-xs text-muted">
-              Pilih salah satu dari 5 provider untuk dijadikan sumber utama atau cadangan Auto-Switch.
+              Pilih salah satu dari 6 provider untuk dijadikan sumber utama atau cadangan Auto-Switch.
             </p>
 
             <div className="mt-4 grid gap-3">
@@ -420,8 +420,9 @@ export function MultiProviderPanel({ isAdmin = false }: { isAdmin?: boolean }) {
                   }}
                 >
                   <option value="anthropic">Claude (Anthropic) — OAuth / API Key</option>
+                  <option value="antigravity">Antigravity (Google AG) — OAuth / 9Router</option>
                   <option value="gemini">Google Gemini — API Key / OAuth</option>
-                  <option value="openai">OpenAI (GPT-4.1 / 4o) — API Key</option>
+                  <option value="openai">OpenAI / Codex — OAuth / API Key</option>
                   <option value="openrouter">OpenRouter (Multi-Model) — API Key</option>
                   <option value="custom_gateway">Custom Gateway / 9Router — URL + Key</option>
                 </Select>
@@ -532,7 +533,7 @@ export function MultiProviderPanel({ isAdmin = false }: { isAdmin?: boolean }) {
             </div>
           </Card>
 
-          {selectedProvider === 'anthropic' && (
+          {oauthMethod?.available && (
             <Card className="p-5">
               <h3 className="font-display text-base font-medium">Tempel Kode / URL Callback OAuth (9Router Fallback)</h3>
               <p className="mt-1 text-xs text-muted">

@@ -39,6 +39,7 @@ export const pkceChallenge = (verifier: string) => b64url(createHash('sha256').u
 @Injectable()
 export class OAuthPkceService {
   private readonly providers: Map<string, OAuthProviderConfig>;
+  private readonly envDerivedProviders: Set<string>;
 
   constructor(
     @Inject(DB) private readonly db: Database,
@@ -65,6 +66,7 @@ export class OAuthPkceService {
     const raw = env.OAUTH_PROVIDERS_JSON;
     const list = raw ? z.array(OAuthProviderConfig).parse(JSON.parse(raw)) : [];
     const map = new Map<string, OAuthProviderConfig>();
+    const envDerived = new Set<string>();
     map.set('anthropic', defaultClaude);
     map.set('claude', { ...defaultClaude, code: 'claude' });
     if (process.env.GOOGLE_OAUTH_CLIENT_ID) {
@@ -77,59 +79,105 @@ export class OAuthPkceService {
         scopes: ['https://www.googleapis.com/auth/generative-language.retriever', 'openid', 'email'],
         redirectUri: `${(env.WEB_ORIGIN || 'http://localhost:3000').replace(/\/+$/, '')}/callback`,
       });
+      envDerived.add('gemini');
     }
     for (const p of list) {
       map.set(p.code, p);
+      envDerived.delete(p.code);
     }
     this.providers = map;
+    this.envDerivedProviders = envDerived;
   }
 
   isConfigured(provider: string) {
     return this.providers.has(provider);
   }
 
-  async resolveConfig(provider: string): Promise<OAuthProviderConfig | null> {
+  async resolveConfig(provider: string): Promise<(OAuthProviderConfig & { explicitRedirectUri?: boolean }) | null> {
     const staticCfg = this.providers.get(provider);
-    if (staticCfg) return staticCfg;
-    if (!this.settings) return null;
+    if (staticCfg && !this.envDerivedProviders.has(provider)) {
+      return { ...staticCfg, explicitRedirectUri: true };
+    }
 
-    type OAuthClientMap = Record<string, { clientId?: string; clientSecretEnc?: string; redirectUri?: string }>;
-    const stored = await this.settings
-      .raw<OAuthClientMap>('ai.oauth_clients', {})
-      .catch((): OAuthClientMap => ({}));
-    const entry = stored?.[provider] ?? (provider === 'gemini' ? stored?.google : undefined);
-    if (!entry?.clientId?.trim()) return null;
+    if (this.settings) {
+      type OAuthClientEntry = { clientId?: string; clientSecretEnc?: string; redirectUri?: string };
+      type OAuthClientMap = Record<string, OAuthClientEntry>;
+      const stored = await this.settings
+        .raw<OAuthClientMap>('ai.oauth_clients', {})
+        .catch((): OAuthClientMap => ({}));
 
-    let clientSecret: string | undefined;
-    if (entry.clientSecretEnc) {
-      try {
-        clientSecret = this.cipher.decrypt(entry.clientSecretEnc, `oauth-client:${provider}`);
-      } catch {
-        clientSecret = undefined;
+      let entry: OAuthClientEntry | undefined;
+      let secretKey = provider;
+      if (provider === 'antigravity') {
+        if (stored?.antigravity?.clientId?.trim()) {
+          entry = stored.antigravity;
+          secretKey = 'antigravity';
+        } else if (stored?.gemini?.clientId?.trim()) {
+          entry = stored.gemini;
+          secretKey = 'gemini';
+        } else if (stored?.google?.clientId?.trim()) {
+          entry = stored.google;
+          secretKey = 'google';
+        }
+      } else if (provider === 'gemini') {
+        if (stored?.gemini?.clientId?.trim()) {
+          entry = stored.gemini;
+          secretKey = 'gemini';
+        } else if (stored?.google?.clientId?.trim()) {
+          entry = stored.google;
+          secretKey = 'google';
+        }
+      } else if (stored?.[provider]?.clientId?.trim()) {
+        entry = stored[provider];
+        secretKey = provider;
+      }
+
+      if (entry?.clientId?.trim()) {
+        let clientSecret: string | undefined;
+        if (entry.clientSecretEnc) {
+          try {
+            clientSecret = this.cipher.decrypt(entry.clientSecretEnc, `oauth-client:${secretKey}`);
+          } catch {
+            clientSecret = undefined;
+          }
+        }
+        const defaultRedirect = `${(this.env.WEB_ORIGIN || 'http://localhost:3000').replace(/\/+$/, '')}/callback`;
+        const explicitRedirect = entry.redirectUri?.trim() || '';
+        const redirectUri = explicitRedirect || defaultRedirect;
+        const explicitRedirectUri = Boolean(explicitRedirect);
+        if (provider === 'gemini' || provider === 'google' || provider === 'antigravity') {
+          return {
+            code: provider === 'antigravity' ? 'antigravity' : 'gemini',
+            clientId: entry.clientId.trim(),
+            clientSecret,
+            authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+            tokenUrl: 'https://oauth2.googleapis.com/token',
+            scopes: ['https://www.googleapis.com/auth/generative-language.retriever', 'openid', 'email', 'profile'],
+            redirectUri,
+            explicitRedirectUri,
+          };
+        }
+        if (provider === 'openai') {
+          return {
+            code: 'openai',
+            clientId: entry.clientId.trim(),
+            clientSecret,
+            authorizeUrl: 'https://auth.openai.com/oauth/authorize',
+            tokenUrl: 'https://auth.openai.com/oauth/token',
+            scopes: ['openid', 'profile', 'email', 'offline_access'],
+            redirectUri,
+            explicitRedirectUri,
+          };
+        }
       }
     }
-    const defaultRedirect = `${(this.env.WEB_ORIGIN || 'http://localhost:3000').replace(/\/+$/, '')}/callback`;
-    if (provider === 'gemini' || provider === 'google' || provider === 'antigravity') {
-      return {
-        code: provider === 'antigravity' ? 'antigravity' : 'gemini',
-        clientId: entry.clientId.trim(),
-        clientSecret,
-        authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
-        tokenUrl: 'https://oauth2.googleapis.com/token',
-        scopes: ['https://www.googleapis.com/auth/generative-language.retriever', 'openid', 'email', 'profile'],
-        redirectUri: entry.redirectUri?.trim() || defaultRedirect,
-      };
-    }
-    if (provider === 'openai') {
-      return {
-        code: 'openai',
-        clientId: entry.clientId.trim(),
-        clientSecret,
-        authorizeUrl: 'https://auth.openai.com/oauth/authorize',
-        tokenUrl: 'https://auth.openai.com/oauth/token',
-        scopes: ['openid', 'profile', 'email', 'offline_access'],
-        redirectUri: entry.redirectUri?.trim() || defaultRedirect,
-      };
+
+    if (staticCfg) return { ...staticCfg, explicitRedirectUri: false };
+    if (provider === 'antigravity') {
+      const envGemini = this.providers.get('gemini');
+      if (envGemini) {
+        return { ...envGemini, code: 'antigravity', explicitRedirectUri: false };
+      }
     }
     return null;
   }
@@ -177,12 +225,17 @@ export class OAuthPkceService {
       expiresAt: new Date(Date.now() + 10 * 60_000),
     });
     const url = new URL(cfg.authorizeUrl);
-    url.searchParams.set('code', 'true');
+    const isGoogle = provider === 'gemini' || provider === 'google' || provider === 'antigravity';
+    if (isClaude) url.searchParams.set('code', 'true');
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('client_id', cfg.clientId);
     url.searchParams.set('redirect_uri', redirectUri);
     url.searchParams.set('state', state);
     if (!isClaude) url.searchParams.set('nonce', nonce);
+    if (isGoogle) {
+      url.searchParams.set('access_type', 'offline');
+      url.searchParams.set('prompt', 'consent');
+    }
     url.searchParams.set('code_challenge', pkceChallenge(verifier));
     url.searchParams.set('code_challenge_method', 'S256');
     if (cfg.scopes.length) url.searchParams.set('scope', cfg.scopes.join(' '));
@@ -298,7 +351,7 @@ export class OAuthPkceService {
     if (!tx) {
       throw Errors.invalid(
         'OAUTH_STATE_INVALID',
-        'Sesi OAuth kedaluwarsa, sudah digunakan, atau parameter state tidak cocok. Silakan klik tombol "Connect Claude via OAuth" sekali lagi untuk memulai sesi baru.',
+        'Sesi OAuth kedaluwarsa, sudah digunakan, atau parameter state tidak cocok. Silakan klik tombol "Connect via OAuth PKCE" sekali lagi untuk memulai sesi baru.',
       );
     }
 
@@ -383,7 +436,7 @@ export class OAuthPkceService {
     }
 
     if (!res) {
-      throw Errors.unavailable('OAUTH_TOKEN_UNREACHABLE', 'Tidak dapat menghubungi server Anthropic');
+      throw Errors.unavailable('OAUTH_TOKEN_UNREACHABLE', `Tidak dapat menghubungi server OAuth ${tx.provider}`);
     }
 
     const json = (await res.json().catch(() => ({}))) as any;
@@ -395,7 +448,9 @@ export class OAuthPkceService {
             ? json.error
             : json.error?.message || json.message || `HTTP ${res.status}`;
       if (res.status === 403 || errDetail.includes('invalid_grant') || errDetail.includes('Invalid \'code\'')) {
-        errDetail = 'Kode autentikasi tidak valid atau telah kedaluwarsa. Jika Anda mendapatkan kode ini dari perintah "claude" di Terminal, mohon tempelkan langsung ke Terminal Anda. Jika ingin menghubungkan via DENTSWEB, silakan klik tombol [ Buka via Kode ] terlebih dahulu.';
+        errDetail = isAnthropic
+          ? 'Kode autentikasi tidak valid atau telah kedaluwarsa. Jika Anda mendapatkan kode ini dari perintah "claude" di Terminal, mohon tempelkan langsung ke Terminal Anda. Jika ingin menghubungkan via DENTSWEB, silakan klik tombol [ Buka via Kode ] terlebih dahulu.'
+          : 'Kode autentikasi tidak valid atau telah kedaluwarsa. Silakan ulangi proses login OAuth PKCE dari awal.';
       }
       throw Errors.invalid('OAUTH_TOKEN_FAILED', `Penukaran token gagal (${res.status}: ${redact(errDetail)})`);
     }

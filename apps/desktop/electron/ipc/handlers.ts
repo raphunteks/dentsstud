@@ -190,8 +190,8 @@ export function registerIpc() {
   });
 
   handle('claude:detect', async () => detectClaudeCode());
-  handle('claude:oauth-listen', async () => {
-    startLocalCallbackListener();
+  handle('claude:oauth-listen', async (args?: { port?: number; path?: string; provider?: string }) => {
+    startLocalCallbackListener(args);
     return { listening: true };
   });
 

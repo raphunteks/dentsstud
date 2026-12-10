@@ -87,17 +87,19 @@ export class MultiProviderAdapter {
     const signal = opts.signal ?? AbortSignal.timeout(provider === 'custom_gateway' || provider === 'antigravity' ? 25_000 : 15_000);
 
     try {
-      if (provider === 'gemini') {
-        const url = opts.isOAuth
+      const isGooglePath = provider === 'gemini' || (provider === 'antigravity' && Boolean(opts.isOAuth) && !opts.baseUrl);
+      if (isGooglePath) {
+        const useOAuth = Boolean(opts.isOAuth);
+        const url = useOAuth
           ? 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=50'
           : `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(token)}&pageSize=50`;
-        const headers: Record<string, string> = opts.isOAuth ? { Authorization: `Bearer ${token}` } : {};
+        const headers: Record<string, string> = useOAuth ? { Authorization: `Bearer ${token}` } : {};
         const res = await fetch(url, { headers, signal });
         if (res.status === 401 || res.status === 403 || res.status === 400) {
           const j = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-          return { status: 'INVALID', error: redact(j.error?.message ?? 'Kredensial Gemini ditolak'), httpStatus: res.status };
+          return { status: 'INVALID', error: redact(j.error?.message ?? `Kredensial ${provider === 'antigravity' ? 'Antigravity' : 'Gemini'} ditolak`), httpStatus: res.status };
         }
-        if (!res.ok) return { status: 'UNAVAILABLE', error: `Gemini API merespons ${res.status}`, httpStatus: res.status };
+        if (!res.ok) return { status: 'UNAVAILABLE', error: `${provider === 'antigravity' ? 'Antigravity' : 'Gemini'} API merespons ${res.status}`, httpStatus: res.status };
         const body = (await res.json()) as { models?: { name: string; supportedGenerationMethods?: string[] }[] };
         const models = (body.models ?? [])
           .filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent'))
@@ -143,14 +145,20 @@ export class MultiProviderAdapter {
     const signal = opts.signal ?? AbortSignal.timeout(180_000);
 
     try {
-      if (provider === 'gemini') {
-        const model = body.model || DEFAULT_PROVIDER_MODELS.gemini![0]!;
-        const url = opts.isOAuth
+      const isGooglePath = provider === 'gemini' || (provider === 'antigravity' && Boolean(opts.isOAuth) && !opts.baseUrl);
+      if (isGooglePath) {
+        const useOAuth = Boolean(opts.isOAuth);
+        let model = body.model || DEFAULT_PROVIDER_MODELS.gemini![0]!;
+        if (provider === 'antigravity') {
+          const stripped = model.replace(/^ag\//, '');
+          model = stripped.startsWith('gemini-') ? stripped : 'gemini-2.5-pro';
+        }
+        const url = useOAuth
           ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
           : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(token)}`;
         const headers: Record<string, string> = {
           'content-type': 'application/json',
-          ...(opts.isOAuth ? { Authorization: `Bearer ${token}` } : {}),
+          ...(useOAuth ? { Authorization: `Bearer ${token}` } : {}),
         };
         const payload = {
           ...(body.system ? { systemInstruction: { parts: [{ text: body.system }] } } : {}),

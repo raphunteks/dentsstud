@@ -66,6 +66,7 @@ const OAuthClientEntry = z.object({
 });
 const OAuthClientsPatchInput = z.object({
   gemini: OAuthClientEntry.optional(),
+  antigravity: OAuthClientEntry.optional(),
   openai: OAuthClientEntry.optional(),
 });
 const MemberCreateInput = z.object({

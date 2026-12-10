@@ -57,8 +57,8 @@ const CANONICAL_PROVIDERS: { code: string; name: string; kind: string; notes: st
     code: 'openai',
     name: 'OpenAI / Codex',
     kind: 'LLM',
-    notes: 'Provider cadangan andal untuk naskah, QC, dan struktur JSON ketat melalui API Key resmi OpenAI atau Codex CLI lokal.',
-    methods: ['API_KEY', 'LOCAL_CLI'],
+    notes: 'Provider cadangan andal untuk naskah, QC, dan struktur JSON ketat melalui OAuth PKCE, API Key resmi OpenAI, atau Codex CLI lokal.',
+    methods: ['OAUTH_PKCE', 'API_KEY', 'LOCAL_CLI'],
   },
   {
     code: 'openrouter',
@@ -143,9 +143,11 @@ export class AiConnectionsService {
               available,
               reason:
                 m === 'OAUTH_PKCE' && !available
-                  ? p.code === 'gemini'
+                  ? p.code === 'gemini' || p.code === 'antigravity'
                     ? 'Konfigurasi Google OAuth Client di Superadmin (06 AI Provider), atau gunakan API Key / 9Router Gateway.'
-                    : 'Konfigurasi OAuth Client di Superadmin, atau gunakan API Key / 9Router Gateway.'
+                    : p.code === 'openai'
+                      ? 'Konfigurasi OpenAI/Codex OAuth Client di Superadmin (06 AI Provider), atau gunakan API Key / 9Router Gateway.'
+                      : 'Konfigurasi OAuth Client di Superadmin (06 AI Provider), atau gunakan API Key / 9Router Gateway.'
                   : m === 'CLAUDE_CODE_LOCAL' || m === 'LOCAL_CLI'
                     ? 'Hanya di aplikasi desktop dengan CLI resmi terpasang (claude, agy, codex, gemini).'
                     : null,
@@ -356,9 +358,16 @@ export class AiConnectionsService {
     const ref = await this.storeSecret(userId, `ai:${provider}:oauth`, JSON.stringify({ ...tokens, obtainedAt: Date.now() }), existing[0]?.credentialRef);
 
     let models: string[] = [];
+    let status: AiConnectionStatus = 'CONNECTED';
+    let lastError: string | null = null;
     try {
       const probe = await this.probeProvider(provider, tokens.access_token, { isOAuth: true });
-      if (probe.status === 'CONNECTED' && probe.models?.length) models = probe.models;
+      if (probe.status === 'CONNECTED' && probe.models?.length) {
+        models = probe.models;
+      } else if (probe.status === 'INVALID' && probe.httpStatus === 401) {
+        status = 'INVALID';
+        lastError = probe.error;
+      }
     } catch {
       // fallback
     }
@@ -370,7 +379,7 @@ export class AiConnectionsService {
     const priority = prevCaps.priority ?? (await this.nextPriority(userId));
 
     const c = await this.upsert(userId, provider, 'OAUTH_PKCE', {
-      status: 'CONNECTED',
+      status,
       credentialRef: ref,
       credentialHint: this.isAnthropic(provider) ? 'oauth-9router' : `oauth-${provider}`,
       capabilities: {
@@ -382,7 +391,7 @@ export class AiConnectionsService {
         active: true,
         cooldownUntil: null,
       },
-      lastError: null,
+      lastError,
       lastCheckedAt: new Date(),
     });
     await this.event(c.id, 'connection.oauth.completed');
