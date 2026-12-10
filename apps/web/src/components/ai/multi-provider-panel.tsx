@@ -38,8 +38,9 @@ export interface AiProviderInfo {
 
 const PROVIDER_LABELS: Record<string, string> = {
   anthropic: 'Claude (Anthropic)',
+  antigravity: 'Antigravity (9Router / CLI)',
   gemini: 'Google Gemini',
-  openai: 'OpenAI',
+  openai: 'OpenAI / Codex',
   openrouter: 'OpenRouter',
   custom_gateway: 'Custom Gateway / 9Router',
 };
@@ -48,11 +49,13 @@ const METHOD_LABELS: Record<string, string> = {
   API_KEY: 'API Key',
   OAUTH_PKCE: 'OAuth PKCE',
   CLAUDE_CODE_LOCAL: 'Claude Code (Desktop)',
+  LOCAL_CLI: 'CLI Lokal (Desktop)',
   GATEWAY_KEY: 'Gateway / 9Router',
 };
 
 const FALLBACK_MODELS: Record<string, string[]> = {
   anthropic: ['claude-sonnet-4-5-20250929', 'claude-sonnet-4-20250514', 'claude-3-7-sonnet-20250219', 'claude-3-5-haiku-20241022'],
+  antigravity: ['ag/gemini-2.5-pro', 'ag/gemini-2.5-flash', 'ag/claude-sonnet-4-5', 'gemini-2.5-pro', 'gemini-2.5-flash'],
   gemini: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash'],
   openai: ['gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4o-mini'],
   openrouter: ['anthropic/claude-sonnet-4', 'google/gemini-2.5-pro', 'openai/gpt-4o', 'deepseek/deepseek-chat-v3-0324'],
@@ -94,11 +97,11 @@ export function MultiProviderPanel({ isAdmin = false }: { isAdmin?: boolean }) {
 
   const connectKey = useMutation({
     mutationFn: () => {
-      const isGw = selectedProvider === 'custom_gateway';
+      const isGw = selectedProvider === 'custom_gateway' || selectedProvider === 'antigravity';
       return api<{ connection: AiConn }>('/ai/connections/start', {
         method: 'POST',
         json: isGw
-          ? { provider: 'custom_gateway', method: 'GATEWAY_KEY', apiKey: apiKey.trim(), baseUrl: baseUrl.trim(), label: label.trim() || undefined }
+          ? { provider: selectedProvider, method: 'GATEWAY_KEY', apiKey: apiKey.trim(), baseUrl: baseUrl.trim(), label: label.trim() || undefined }
           : { provider: selectedProvider, method: 'API_KEY', apiKey: apiKey.trim(), label: label.trim() || undefined },
       });
     },
@@ -466,10 +469,11 @@ export function MultiProviderPanel({ isAdmin = false }: { isAdmin?: boolean }) {
                 className="grid gap-3 pt-1"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (selectedProvider === 'custom_gateway' && !baseUrl.trim()) {
-                    return setKeyError('Base URL gateway wajib diisi (mis. https://router.domain.com/v1)');
+                  const isGw = selectedProvider === 'custom_gateway' || selectedProvider === 'antigravity';
+                  if (isGw && !baseUrl.trim()) {
+                    return setKeyError('Base URL 9Router / Gateway wajib diisi (mis. https://9router.domainanda.com/v1)');
                   }
-                  if (apiKey.trim().length < (selectedProvider === 'custom_gateway' ? 4 : 8)) {
+                  if (apiKey.trim().length < (isGw ? 4 : 8)) {
                     return setKeyError('API Key / Token terlalu pendek');
                   }
                   connectKey.mutate();
@@ -484,8 +488,8 @@ export function MultiProviderPanel({ isAdmin = false }: { isAdmin?: boolean }) {
                   />
                 </Field>
 
-                {selectedProvider === 'custom_gateway' && (
-                  <Field id="ai-base" label="Gateway Base URL (HTTPS)">
+                {(selectedProvider === 'custom_gateway' || selectedProvider === 'antigravity') && (
+                  <Field id="ai-base" label="9Router / Gateway Base URL (HTTPS)">
                     <Input
                       id="ai-base"
                       type="url"
@@ -498,7 +502,7 @@ export function MultiProviderPanel({ isAdmin = false }: { isAdmin?: boolean }) {
 
                 <Field
                   id="ai-key"
-                  label={selectedProvider === 'custom_gateway' ? 'Gateway Bearer Key' : `${PROVIDER_LABELS[selectedProvider]} API Key`}
+                  label={selectedProvider === 'custom_gateway' || selectedProvider === 'antigravity' ? '9Router Bearer Key' : `${PROVIDER_LABELS[selectedProvider]} API Key`}
                   error={keyError}
                 >
                   <Input

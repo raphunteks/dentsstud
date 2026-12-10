@@ -126,6 +126,7 @@ export class ProductionEngine {
       }
       try {
         const data = schema.parse(extractJson(r.text));
+        await this.event(ctx.run.id, 'agent.model_used', `Agent ${code} selesai via ${r.provider} (${r.model}).`, { provider: r.provider, model: r.model, usedWebSearch: webSearch }, code);
         return { data, sources: r.sources, usedWebSearch: webSearch };
       } catch (e) {
         lastErr = (e as Error).message.slice(0, 500);
@@ -146,15 +147,19 @@ export class ProductionEngine {
     const running = await this.db.select({ id: productionRuns.id }).from(productionRuns).where(and(eq(productionRuns.userId, run.userId), eq(productionRuns.status, 'RUNNING')));
     if (running.filter((r) => r.id !== runId).length >= Math.max(1, cfg.workers)) return 'delayed';
 
-    const apiKey = await this.ai.resolveApiKey(run.userId);
+    const orderedConns = await this.ai.resolveOrderedConnections(run.userId);
+    const apiKey = orderedConns.length ? 'resolved-via-router' : await this.ai.resolveApiKey(run.userId);
     const ctx: Ctx = { run, cfg, apiKey: apiKey ?? '', model: '', outputs: {}, signal: new AbortController() };
     await this.db.update(productionRuns).set({ status: 'RUNNING', startedAt: run.startedAt ?? new Date(), error: null, heartbeatAt: new Date() }).where(eq(productionRuns.id, runId));
-    await this.event(runId, 'run.started', run.startedAt ? 'Produksi dilanjutkan dari checkpoint terakhir.' : 'Produksi dimulai.');
+    await this.event(runId, 'run.started', run.startedAt ? 'Produksi dilanjutkan dari checkpoint terakhir.' : 'Produksi dimulai oleh 6 Agent Studio.');
     try {
-      if (!apiKey) throw new Fatal('Claude belum terhubung lewat API key. Produksi otomatis berjalan di server dan membutuhkan API key Anthropic milik Anda.');
-      const activeConn = (await this.ai.list(run.userId)).find((c) => c.status === 'CONNECTED' && (c.method === 'API_KEY' || c.method === 'OAUTH_PKCE'));
-      const caps = activeConn?.capabilities as { defaultModel?: string } | undefined;
+      if (!apiKey) throw new Fatal('Belum ada koneksi AI server aktif (Anthropic, Antigravity/9Router, Gemini, OpenAI, atau OpenRouter). Hubungkan di Pengaturan → AI Provider.');
+      const primaryConn = orderedConns[0];
+      const caps = (primaryConn?.capabilities ?? undefined) as { defaultModel?: string } | undefined;
       ctx.model = caps?.defaultModel ?? 'claude-3-7-sonnet-20250219';
+      if (primaryConn) {
+        await this.event(runId, 'run.provider', `Router AI aktif: ${primaryConn.provider} (${primaryConn.method}) · model ${ctx.model}`, { provider: primaryConn.provider, method: primaryConn.method, model: ctx.model });
+      }
       const [wv] = await this.db.select().from(workflowVersions).where(eq(workflowVersions.id, run.workflowVersionId));
       const stages = ((wv!.definition as { stages: { code: string; agent: string; maxAttempts: number }[] }).stages);
 

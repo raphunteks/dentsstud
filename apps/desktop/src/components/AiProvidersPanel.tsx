@@ -4,7 +4,16 @@ import { get, invoke, mutate } from '../bridge';
 import { Button, Card, Input, Pill, Select, errMsg } from './UI';
 import { Icon } from './Icons';
 
-export type ProviderId = 'anthropic' | 'gemini' | 'openai' | 'openrouter' | 'custom_gateway';
+export type ProviderId = 'anthropic' | 'antigravity' | 'gemini' | 'openai' | 'openrouter' | 'custom_gateway';
+
+interface LocalCliStatus {
+  tool: 'claude' | 'agy' | 'codex' | 'gemini';
+  provider: ProviderId;
+  label: string;
+  installed: boolean;
+  path?: string;
+  version?: string;
+}
 
 interface ProviderMeta {
   code: ProviderId;
@@ -43,6 +52,16 @@ const FALLBACK_PROVIDERS: ProviderMeta[] = [
       { method: 'CLAUDE_CODE_LOCAL', available: true },
     ],
     defaultModels: ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5-20251001'],
+  },
+  {
+    code: 'antigravity',
+    name: 'Antigravity (9Router / CLI)',
+    methods: [
+      { method: 'GATEWAY_KEY', available: true },
+      { method: 'OAUTH_PKCE', available: true },
+      { method: 'LOCAL_CLI', available: true },
+    ],
+    defaultModels: ['ag/gemini-2.5-pro', 'ag/gemini-2.5-flash', 'ag/claude-sonnet-4-5', 'gemini-2.5-pro'],
   },
   {
     code: 'gemini',
@@ -132,6 +151,14 @@ export function AiProvidersPanel() {
   const [priority, setPriority] = useState('10');
   const [manualCode, setManualCode] = useState('');
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [testingCli, setTestingCli] = useState<string | null>(null);
+  const [local9RouterStatus, setLocal9RouterStatus] = useState<{ reachable: boolean; models: string[]; error: string | null } | null>(null);
+
+  const localClisQ = useQuery({
+    queryKey: ['desktop-local-clis'],
+    queryFn: () => invoke<LocalCliStatus[]>('cli:detect-all').catch(() => [] as LocalCliStatus[]),
+    staleTime: 60_000,
+  });
 
   const providersQ = useQuery({
     queryKey: ['ai-providers'],
@@ -167,13 +194,14 @@ export function AiProvidersPanel() {
   const connectKeyMut = useMutation({
     mutationFn: () => {
       const parsedPrio = Number.parseInt(priority, 10);
+      const isGw = selectedProvider === 'custom_gateway' || selectedProvider === 'antigravity';
       const body: Record<string, unknown> = {
         provider: selectedProvider,
-        method: selectedProvider === 'custom_gateway' ? 'GATEWAY_KEY' : 'API_KEY',
+        method: isGw ? 'GATEWAY_KEY' : 'API_KEY',
         apiKey: apiKey.trim(),
         ...(label.trim() ? { label: label.trim() } : {}),
         ...(Number.isFinite(parsedPrio) ? { priority: parsedPrio } : {}),
-        ...(selectedProvider === 'custom_gateway' ? { baseUrl: baseUrl.trim() } : {}),
+        ...(isGw ? { baseUrl: baseUrl.trim() } : {}),
       };
       return mutate('POST', '/ai/connections/start', body);
     },
@@ -569,30 +597,58 @@ export function AiProvidersPanel() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (selectedProvider === 'custom_gateway' && !baseUrl.trim()) {
-              return setFeedback({ ok: false, text: 'Base URL wajib diisi untuk Custom / 9Router Gateway.' });
+            const isGw = selectedProvider === 'custom_gateway' || selectedProvider === 'antigravity';
+            if (isGw && !baseUrl.trim()) {
+              return setFeedback({ ok: false, text: 'Base URL wajib diisi untuk Antigravity / 9Router Gateway.' });
             }
-            if (apiKey.trim().length < 8) {
+            if (apiKey.trim().length < (isGw ? 4 : 8)) {
               return setFeedback({ ok: false, text: 'API Key / Token terlalu pendek.' });
             }
             connectKeyMut.mutate();
           }}
           className="space-y-2.5 pt-1"
         >
-          {selectedProvider === 'custom_gateway' && (
+          {(selectedProvider === 'custom_gateway' || selectedProvider === 'antigravity') && (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-muted">Endpoint OpenAI-Compatible / Self-Hosted 9Router:</span>
-                <Button type="button" size="sm" variant="ghost" onClick={apply9RouterPreset}>
-                  Preset 9Router (http://localhost:20128/v1)
-                </Button>
+                <span className="text-[11px] text-muted">Endpoint 9Router (HTTPS untuk server VPS, atau cek lokal Desktop):</span>
+                <div className="flex gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={async () => {
+                      const res = await invoke<{ reachable: boolean; models: string[]; error: string | null }>('cli:probe-9router', {
+                        baseUrl: baseUrl.trim() || 'http://localhost:20128/v1',
+                        apiKey: apiKey.trim() || undefined,
+                      }).catch((e) => ({ reachable: false, models: [] as string[], error: errMsg(e) }));
+                      setLocal9RouterStatus(res);
+                      setFeedback({
+                        ok: res.reachable,
+                        text: res.reachable
+                          ? `9Router lokal aktif (${res.models.length} model terdeteksi: ${res.models.slice(0, 4).join(', ')}).`
+                          : `9Router lokal belum merespons: ${res.error ?? 'tidak terhubung'}`,
+                      });
+                    }}
+                  >
+                    Deteksi 9Router Lokal
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={apply9RouterPreset}>
+                    Preset 9Router
+                  </Button>
+                </div>
               </div>
               <Input
-                placeholder="Base URL Gateway (mis. http://localhost:20128/v1 atau https://router.domain.com/v1)"
+                placeholder="Base URL 9Router (mis. https://9router.domainanda.com/v1)"
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
                 className="h-9 text-xs font-mono"
               />
+              {local9RouterStatus?.reachable && (
+                <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                  9Router lokal terdeteksi dengan {local9RouterStatus.models.length} model. Untuk produksi server VPS, ekspos 9Router via HTTPS publik.
+                </p>
+              )}
             </div>
           )}
           <div className="flex gap-2">
@@ -618,6 +674,65 @@ export function AiProvidersPanel() {
             </Button>
           </div>
         </form>
+      </Card>
+
+      {/* Local CLI Bridge (BYO Account: Claude Code, Antigravity CLI, Codex, Gemini CLI) */}
+      <Card className="p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-sm font-semibold text-text">CLI Agent Lokal (Akun Masing-Masing Member)</h3>
+            <p className="text-[11px] text-muted">
+              Deteksi &amp; hubungkan CLI resmi yang terpasang di komputer Anda (Claude Code, Antigravity CLI, Codex, Gemini CLI).
+            </p>
+          </div>
+          <Button size="sm" variant="ghost" onClick={() => void localClisQ.refetch()}>
+            Pindai Ulang
+          </Button>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {(localClisQ.data ?? []).map((cli) => (
+            <div key={cli.tool} className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-2/40 p-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-text truncate">{cli.label}</span>
+                  <Pill ok={cli.installed ? true : null}>{cli.installed ? 'Terpasang' : 'Belum ada'}</Pill>
+                </div>
+                <p className="mt-0.5 text-[11px] font-mono text-muted truncate">
+                  {cli.installed ? cli.version || cli.path : `Install binary "${cli.tool}" lalu login`}
+                </p>
+              </div>
+              {cli.installed && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={testingCli === cli.tool}
+                  onClick={async () => {
+                    setTestingCli(cli.tool);
+                    try {
+                      const r = await invoke<{ ok: boolean; answer?: string; error?: string; latencyMs?: number }>('cli:test', {
+                        tool: cli.tool,
+                        prompt: 'Jawab singkat: OK',
+                      });
+                      invalidateAll();
+                      setFeedback({
+                        ok: Boolean(r.ok),
+                        text: r.ok
+                          ? `${cli.label} terhubung (${r.latencyMs ?? 0} ms): ${(r.answer ?? 'OK').slice(0, 120)}`
+                          : `${cli.label} gagal: ${r.error ?? 'belum login'}`,
+                      });
+                    } catch (e) {
+                      setFeedback({ ok: false, text: `${cli.label} error: ${errMsg(e)}` });
+                    } finally {
+                      setTestingCli(null);
+                    }
+                  }}
+                >
+                  {testingCli === cli.tool ? 'Menguji…' : 'Uji & Hubungkan'}
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
       </Card>
     </div>
   );

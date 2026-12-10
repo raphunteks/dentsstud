@@ -12,6 +12,7 @@ import { ApiFailure, publicRequest, request, requestForm } from './api-client.js
 import { kvDel, kvGet, kvSet, loadConfig, readTokens, saveConfig, secureStorageAvailable, writeTokens, type Tokens } from '../local-storage/store.js';
 import { verifyProof } from '../security/license-proof.js';
 import { askClaudeCode, detectClaudeCode } from '../security/claude-code.js';
+import { detectAllClis, probeLocal9Router, testLocalCli } from '../security/local-cli.js';
 import { APP_ORIGIN } from '../security/protocol.js';
 import { startLocalCallbackListener } from '../security/oauth-listener.js';
 import { startNotificationStream, stopNotificationStream } from '../notifications/stream.js';
@@ -204,6 +205,23 @@ export function registerIpc() {
     }
     return { ...r, version: det.version };
   });
+
+  handle('cli:detect-all', async () => detectAllClis());
+  handle('cli:test', async (i: { tool: 'claude' | 'agy' | 'codex' | 'gemini'; prompt: string }) => {
+    const r = await testLocalCli(i.tool, i.prompt);
+    const providerMap = { claude: 'anthropic', agy: 'antigravity', codex: 'openai', gemini: 'gemini' } as const;
+    if (r.authenticated !== null && r.version) {
+      await request('POST', '/ai/connections/start', {
+        provider: providerMap[i.tool],
+        method: i.tool === 'claude' ? 'CLAUDE_CODE_LOCAL' : 'LOCAL_CLI',
+        ...(i.tool === 'claude' ? {} : { cliTool: i.tool }),
+        version: r.version,
+        authenticated: r.authenticated,
+      }).catch(() => undefined);
+    }
+    return r;
+  });
+  handle('cli:probe-9router', async (i?: { baseUrl?: string; apiKey?: string }) => probeLocal9Router(i?.baseUrl, i?.apiKey));
 
   const emit = (channel: string, data: unknown) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('dentsweb:event', { channel, data }));
   handle('render:capability', async () => ({ chrome: findChrome() }));

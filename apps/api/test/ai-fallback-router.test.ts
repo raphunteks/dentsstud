@@ -131,4 +131,44 @@ describe('AiConnectionsService Auto-Fallback Router', () => {
     expect(fakeAnthropic.messages).not.toHaveBeenCalled();
     expect(fakeMulti.messages).toHaveBeenCalledTimes(1);
   });
+
+  it('routes antigravity 9Router GATEWAY_KEY through MultiProviderAdapter with baseUrl', async () => {
+    const fakeAnthropic = { messages: vi.fn() } as any;
+    const fakeMulti = {
+      messages: vi.fn().mockResolvedValue({ ok: true, text: '{"ok":true}', sources: [], model: 'ag/gemini-2.5-pro' }),
+      pickModel: vi.fn().mockReturnValue('ag/gemini-2.5-pro'),
+    } as any;
+
+    const svc = new AiConnectionsService({} as any, {} as any, fakeAnthropic, fakeMulti, {} as any, {} as any, {} as any, { notify: vi.fn() } as any);
+    const agConn = {
+      id: 'c-ag',
+      userId: 'u-1',
+      provider: 'antigravity',
+      method: 'GATEWAY_KEY',
+      status: 'CONNECTED',
+      credentialRef: 's-ag',
+      capabilities: { priority: 1, active: true, baseUrl: 'https://9router.example.com/v1', defaultModel: 'ag/gemini-2.5-pro' },
+    } as any;
+
+    vi.spyOn(svc, 'resolveOrderedConnections').mockResolvedValue([agConn]);
+    vi.spyOn(svc as any, 'decryptFor').mockResolvedValue('9r-secret-key');
+
+    const res = await svc.completeWithFallback('u-1', {
+      system: 'sys',
+      messages: [{ role: 'user', content: 'hello' }],
+      max_tokens: 100,
+    });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.provider).toBe('antigravity');
+      expect(res.model).toBe('ag/gemini-2.5-pro');
+    }
+    expect(fakeMulti.messages).toHaveBeenCalledWith(
+      'antigravity',
+      '9r-secret-key',
+      expect.objectContaining({ model: 'ag/gemini-2.5-pro' }),
+      expect.objectContaining({ baseUrl: 'https://9router.example.com/v1', isOAuth: false }),
+    );
+  });
 });

@@ -79,8 +79,11 @@ export const MemberStatusInput = z.object({
   reason: z.string().max(500).optional(),
 });
 
-export const AI_PROVIDERS = ['anthropic', 'gemini', 'openai', 'openrouter', 'custom_gateway'] as const;
+export const AI_PROVIDERS = ['anthropic', 'antigravity', 'gemini', 'openai', 'openrouter', 'custom_gateway'] as const;
 export type AiProviderCode = (typeof AI_PROVIDERS)[number];
+
+export const LOCAL_CLI_TOOLS = ['claude', 'agy', 'codex', 'gemini'] as const;
+export type LocalCliTool = (typeof LOCAL_CLI_TOOLS)[number];
 
 const aiConnMeta = {
   label: z.string().trim().max(80).optional(),
@@ -111,6 +114,14 @@ export const AiConnectionStartInput = z.discriminatedUnion('method', [
   z.object({
     provider: z.literal('anthropic').default('anthropic'),
     method: z.literal('CLAUDE_CODE_LOCAL'),
+    version: z.string().min(1).max(80),
+    authenticated: z.boolean(),
+    ...aiConnMeta,
+  }),
+  z.object({
+    provider: z.enum(AI_PROVIDERS).default('antigravity'),
+    method: z.literal('LOCAL_CLI'),
+    cliTool: z.enum(LOCAL_CLI_TOOLS),
     version: z.string().min(1).max(80),
     authenticated: z.boolean(),
     ...aiConnMeta,

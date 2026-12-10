@@ -109,14 +109,14 @@ export class OAuthPkceService {
       }
     }
     const defaultRedirect = `${(this.env.WEB_ORIGIN || 'http://localhost:3000').replace(/\/+$/, '')}/callback`;
-    if (provider === 'gemini' || provider === 'google') {
+    if (provider === 'gemini' || provider === 'google' || provider === 'antigravity') {
       return {
-        code: 'gemini',
+        code: provider === 'antigravity' ? 'antigravity' : 'gemini',
         clientId: entry.clientId.trim(),
         clientSecret,
         authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
         tokenUrl: 'https://oauth2.googleapis.com/token',
-        scopes: ['https://www.googleapis.com/auth/generative-language.retriever', 'openid', 'email'],
+        scopes: ['https://www.googleapis.com/auth/generative-language.retriever', 'openid', 'email', 'profile'],
         redirectUri: entry.redirectUri?.trim() || defaultRedirect,
       };
     }

@@ -25,6 +25,7 @@ export interface AiConnCapabilities {
   scope?: string | null;
   deviceId?: string;
   version?: string;
+  cliTool?: string;
   verifiedBy?: string;
 }
 
@@ -39,18 +40,25 @@ const CANONICAL_PROVIDERS: { code: string; name: string; kind: string; notes: st
     methods: ['OAUTH_PKCE', 'API_KEY', 'CLAUDE_CODE_LOCAL'],
   },
   {
+    code: 'antigravity',
+    name: 'Antigravity (9Router / CLI)',
+    kind: 'LLM',
+    notes: 'Hubungkan akun Google Antigravity lewat 9Router Gateway (Web & Desktop), OAuth PKCE, atau Antigravity CLI (agy) lokal di Desktop.',
+    methods: ['GATEWAY_KEY', 'OAUTH_PKCE', 'LOCAL_CLI'],
+  },
+  {
     code: 'gemini',
     name: 'Google Gemini',
     kind: 'LLM',
-    notes: 'Cadangan berkecepatan tinggi dengan jendela konteks besar. Mendukung API Key Google AI Studio dan Google OAuth PKCE.',
-    methods: ['API_KEY', 'OAUTH_PKCE'],
+    notes: 'Cadangan berkecepatan tinggi dengan jendela konteks besar. Mendukung API Key Google AI Studio, Google OAuth PKCE, dan Gemini CLI lokal.',
+    methods: ['API_KEY', 'OAUTH_PKCE', 'LOCAL_CLI'],
   },
   {
     code: 'openai',
-    name: 'OpenAI (GPT-4.1 / 4o)',
+    name: 'OpenAI / Codex',
     kind: 'LLM',
-    notes: 'Provider cadangan andal untuk naskah, QC, dan struktur JSON ketat melalui API Key resmi OpenAI.',
-    methods: ['API_KEY'],
+    notes: 'Provider cadangan andal untuk naskah, QC, dan struktur JSON ketat melalui API Key resmi OpenAI atau Codex CLI lokal.',
+    methods: ['API_KEY', 'LOCAL_CLI'],
   },
   {
     code: 'openrouter',
@@ -138,8 +146,8 @@ export class AiConnectionsService {
                   ? p.code === 'gemini'
                     ? 'Konfigurasi Google OAuth Client di Superadmin (06 AI Provider), atau gunakan API Key / 9Router Gateway.'
                     : 'Konfigurasi OAuth Client di Superadmin, atau gunakan API Key / 9Router Gateway.'
-                  : m === 'CLAUDE_CODE_LOCAL'
-                    ? 'Hanya di aplikasi desktop dengan Claude Code resmi terpasang.'
+                  : m === 'CLAUDE_CODE_LOCAL' || m === 'LOCAL_CLI'
+                    ? 'Hanya di aplikasi desktop dengan CLI resmi terpasang (claude, agy, codex, gemini).'
                     : null,
             };
           }),
@@ -288,6 +296,37 @@ export class AiConnectionsService {
       return { authorizeUrl: r.authorizeUrl, expiresInSeconds: r.expiresInSeconds };
     }
 
+    // LOCAL_CLI (Antigravity agy, Codex, Gemini CLI, Claude Code)
+    if (input.method === 'LOCAL_CLI') {
+      if (!(await this.settings.flag('claude_code_local', true))) {
+        throw Errors.forbidden('Fitur CLI lokal sedang dinonaktifkan oleh Superadmin.');
+      }
+      if (!ctx.deviceId) {
+        throw Errors.invalid('AI_METHOD_UNSUPPORTED', 'CLI lokal hanya dapat dihubungkan dari aplikasi desktop yang teraktivasi.');
+      }
+      const status: AiConnectionStatus = input.authenticated ? 'CONNECTED' : 'INVALID';
+      const priority = input.priority ?? (await this.nextPriority(userId));
+      const c = await this.upsert(userId, input.provider, 'LOCAL_CLI', {
+        status,
+        credentialHint: `cli:${input.cliTool}`,
+        capabilities: {
+          scope: 'device',
+          deviceId: ctx.deviceId,
+          cliTool: input.cliTool,
+          version: input.version,
+          verifiedBy: 'desktop-local-check',
+          priority,
+          active: true,
+          label: input.label ?? `${input.cliTool.toUpperCase()} CLI`,
+          cooldownUntil: null,
+        },
+        lastError: input.authenticated ? null : `${input.cliTool} terpasang tetapi belum login. Jalankan "${input.cliTool}" di terminal lalu login.`,
+        lastCheckedAt: new Date(),
+      });
+      await this.event(c.id, 'connection.local_cli.reported', { cliTool: input.cliTool, version: input.version, authenticated: input.authenticated });
+      return { connection: view(c) };
+    }
+
     // CLAUDE_CODE_LOCAL
     if (!(await this.settings.flag('claude_code_local', true))) {
       throw Errors.forbidden('Fitur Claude Code lokal sedang dinonaktifkan oleh Superadmin.');
@@ -403,7 +442,7 @@ export class AiConnectionsService {
 
   async check(userId: string, id: string) {
     const c = await this.own(userId, id);
-    if (c.method === 'CLAUDE_CODE_LOCAL') return view(c);
+    if (c.method === 'CLAUDE_CODE_LOCAL' || c.method === 'LOCAL_CLI') return view(c);
     const key = await this.decryptFor(userId, c);
     if (!key) return view(c);
     const curCaps = capsOf(c);
@@ -469,8 +508,8 @@ export class AiConnectionsService {
   /** "Tes Jawab": a real inference call. Never fabricates an answer. */
   async test(userId: string, id: string, prompt: string) {
     const c = await this.own(userId, id);
-    if (c.method === 'CLAUDE_CODE_LOCAL') {
-      throw Errors.invalid('AI_TEST_UNSUPPORTED', 'Tes jawab server hanya untuk koneksi API key, OAuth PKCE, atau Gateway. Claude Code lokal diuji dari aplikasi desktop.');
+    if (c.method === 'CLAUDE_CODE_LOCAL' || c.method === 'LOCAL_CLI') {
+      throw Errors.invalid('AI_TEST_UNSUPPORTED', 'Tes jawab server hanya untuk koneksi API key, OAuth PKCE, atau Gateway/9Router. CLI lokal diuji langsung dari aplikasi desktop.');
     }
     const key = await this.decryptFor(userId, c);
     if (!key) throw Errors.invalid('AI_NO_CRED', 'Kredensial tidak ditemukan');

@@ -15,12 +15,12 @@ interface Ev { id: string; eventType: string; agentCode: string | null; message:
 interface RunDetail extends Run { stages: Stage[]; config: { format: string } | null }
 
 const STAGES = [
-  ['RESEARCH', 'Riset'],
-  ['SCRIPT', 'Naskah'],
-  ['FACT_CHECK', 'Cek fakta'],
-  ['MOTION', 'Motion & render'],
-  ['QC', 'Quality control'],
-  ['SOCIAL', 'Paket sosial'],
+  ['RESEARCH', 'Riset', 'research', 'Analis Riset'],
+  ['SCRIPT', 'Naskah', 'scriptwriter', 'Penulis Naskah'],
+  ['FACT_CHECK', 'Cek fakta', 'fact_checker', 'Pemeriksa Fakta'],
+  ['MOTION', 'Motion & render', 'motion_director', 'Motion Director'],
+  ['QC', 'Quality control', 'qc', 'Produser & QC'],
+  ['SOCIAL', 'Paket sosial', 'social_media', 'Sosial Media'],
 ] as const;
 const ACTIVE = ['QUEUED', 'RUNNING', 'CANCELLING', 'PAUSED'];
 const AGENT: Record<string, string> = { research: 'Riset', scriptwriter: 'Penulis naskah', fact_checker: 'Pemeriksa fakta', motion_director: 'Motion director', qc: 'QC', social_media: 'Sosial media' };
@@ -117,34 +117,63 @@ function RunPanel({ id }: { id: string }) {
           <span className="num w-12 text-right font-mono text-sm font-semibold text-accent">{r.progress}%</span>
         </div>
         {r.error?.message && <p role="alert" className="mt-4 rounded-xl border border-bad/40 bg-bad/5 px-4 py-3 text-sm text-bad">{r.error.message}</p>}
-        <ol className="mt-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 min-w-0">
-          {STAGES.map(([code, label], i) => {
-            const st = stageState(code);
-            return (
-              <li
-                key={code}
-                className={clsx(
-                  'min-w-0 rounded-xl border p-3.5 flex flex-col justify-between transition-colors',
-                  st === 'RUNNING' && 'border-accent bg-accent/10 ring-2 ring-accent/20 shadow-sm',
-                  st === 'COMPLETED' && 'border-emerald-500/40 bg-emerald-500/5',
-                  st === 'FAILED' && 'border-red-500/40 bg-red-500/5',
-                  st === 'WAITING' && 'border-line bg-surface-2/40 opacity-70'
-                )}
-              >
-                <div className="flex items-center justify-between text-[11px] font-mono text-muted mb-1.5">
-                  <span className="font-semibold">{String(i + 1).padStart(2, '0')}</span>
-                  {st === 'COMPLETED' && <span className="text-emerald-600 dark:text-emerald-400 font-bold">✓</span>}
-                  {st === 'RUNNING' && <span className="inline-block size-2 rounded-full bg-accent animate-ping" />}
-                  {st === 'FAILED' && <span className="text-red-500 font-bold">✕</span>}
-                </div>
-                <p className="text-xs sm:text-sm font-semibold text-text leading-tight">{label}</p>
-                <p className={clsx('mt-2 text-[11px] font-medium', st === 'COMPLETED' ? 'text-emerald-600 dark:text-emerald-400' : st === 'FAILED' ? 'text-bad' : st === 'RUNNING' ? 'text-accent font-semibold' : 'text-muted')}>
-                  {st === 'COMPLETED' ? 'Selesai' : st === 'RUNNING' ? 'Berjalan…' : st === 'FAILED' ? 'Gagal' : 'Menunggu'}
-                </p>
-              </li>
-            );
-          })}
-        </ol>
+        {(() => {
+          const providerEv = [...events].reverse().find((e) => e.eventType === 'run.provider' || e.eventType === 'agent.model_used');
+          const prov = providerEv?.metadata?.provider ? String(providerEv.metadata.provider) : null;
+          const mod = providerEv?.metadata?.model ? String(providerEv.metadata.model) : null;
+          return prov ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+              <span className="rounded-full border border-accent/30 bg-accent/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-accent">
+                AI Router: {prov}{mod ? ` · ${mod}` : ''}
+              </span>
+            </div>
+          ) : null;
+        })()}
+        <div className="mt-5">
+          <div className="mb-2 flex items-center justify-between text-xs text-muted">
+            <span className="font-semibold text-text">Kantor Produksi · 6 Agent Realtime</span>
+            <span className="font-mono text-[11px]">{ACTIVE.includes(r.status) ? 'Tim agent sedang bekerja' : 'Snapshot tim agent'}</span>
+          </div>
+          <ol className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 min-w-0">
+            {STAGES.map(([code, label, agentCode, roleTitle], i) => {
+              const st = stageState(code);
+              const lastEv = [...events].reverse().find((e) => e.agentCode === agentCode);
+              return (
+                <li
+                  key={code}
+                  className={clsx(
+                    'min-w-0 rounded-xl border p-3.5 flex flex-col justify-between transition-all',
+                    st === 'RUNNING' && 'border-accent bg-accent/10 ring-2 ring-accent/20 shadow-sm',
+                    st === 'COMPLETED' && 'border-emerald-500/40 bg-emerald-500/5',
+                    st === 'FAILED' && 'border-red-500/40 bg-red-500/5',
+                    st === 'WAITING' && 'border-line bg-surface-2/40 opacity-75'
+                  )}
+                >
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] font-mono text-muted mb-2">
+                      <span className="inline-flex size-6 items-center justify-center rounded-lg border border-line bg-surface text-[10px] font-bold text-text">
+                        A{i + 1}
+                      </span>
+                      {st === 'COMPLETED' && <span className="text-emerald-600 dark:text-emerald-400 font-bold">✓</span>}
+                      {st === 'RUNNING' && <span className="inline-block size-2 rounded-full bg-accent animate-ping" />}
+                      {st === 'FAILED' && <span className="text-red-500 font-bold">✕</span>}
+                    </div>
+                    <p className="text-xs font-semibold text-text leading-tight">{roleTitle}</p>
+                    <p className="text-[10px] text-muted mt-0.5">{label}</p>
+                    {lastEv && (
+                      <p className="mt-2 line-clamp-2 rounded-md bg-surface/80 px-2 py-1 text-[10px] text-muted border border-line/60">
+                        {lastEv.message}
+                      </p>
+                    )}
+                  </div>
+                  <p className={clsx('mt-2.5 text-[11px] font-medium', st === 'COMPLETED' ? 'text-emerald-600 dark:text-emerald-400' : st === 'FAILED' ? 'text-bad' : st === 'RUNNING' ? 'text-accent font-semibold' : 'text-muted')}>
+                    {st === 'COMPLETED' ? 'Selesai' : st === 'RUNNING' ? 'Bekerja…' : st === 'FAILED' ? 'Gagal' : 'Siaga'}
+                  </p>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
       </Card>
 
       <Card className="p-5 min-w-0 max-w-full overflow-hidden">

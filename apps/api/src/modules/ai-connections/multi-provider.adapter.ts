@@ -3,6 +3,7 @@ import { redact } from '../../infra/crypto.js';
 import type { ProbeResult } from './anthropic.adapter.js';
 
 export const DEFAULT_PROVIDER_MODELS: Record<string, string[]> = {
+  antigravity: ['ag/gemini-2.5-pro', 'ag/gemini-2.5-flash', 'ag/claude-sonnet-4-5', 'gemini-2.5-pro', 'gemini-2.5-flash'],
   gemini: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash'],
   openai: ['gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4o-mini'],
   openrouter: ['anthropic/claude-sonnet-4', 'google/gemini-2.5-pro', 'openai/gpt-4o', 'deepseek/deepseek-chat-v3-0324'],
@@ -59,8 +60,8 @@ function flattenContent(content: unknown): string {
 function openAiBase(provider: string, baseUrl?: string): string {
   if (provider === 'openai') return 'https://api.openai.com/v1';
   if (provider === 'openrouter') return 'https://openrouter.ai/api/v1';
-  if (provider === 'custom_gateway') {
-    if (!baseUrl) throw new Error('Base URL wajib diisi untuk Custom Gateway / 9Router');
+  if (provider === 'custom_gateway' || provider === 'antigravity') {
+    if (!baseUrl) throw new Error('Base URL wajib diisi untuk 9Router / Antigravity Gateway');
     const clean = assertSafeGatewayUrl(baseUrl);
     return clean.endsWith('/v1') ? clean : `${clean}/v1`;
   }
@@ -83,7 +84,7 @@ export class MultiProviderAdapter {
     opts: { baseUrl?: string; isOAuth?: boolean; signal?: AbortSignal } = {},
   ): Promise<ProbeResult> {
     const token = credential.trim().replace(/^Bearer\s+/i, '');
-    const signal = opts.signal ?? AbortSignal.timeout(provider === 'custom_gateway' ? 25_000 : 15_000);
+    const signal = opts.signal ?? AbortSignal.timeout(provider === 'custom_gateway' || provider === 'antigravity' ? 25_000 : 15_000);
 
     try {
       if (provider === 'gemini') {
